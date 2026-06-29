@@ -138,7 +138,7 @@ python manage.py test routing --verbosity 2
 
 ## API Reference
 
-### `GET /api/route/`
+### `GET /api/route`
 
 **Query parameters**
 
@@ -150,7 +150,7 @@ python manage.py test routing --verbosity 2
 **Example request**
 
 ```
-GET /api/route/?start=New+York,+NY&finish=Los+Angeles,+CA
+GET /api/route?start=New+York,+NY&finish=Los+Angeles,+CA
 ```
 
 **Example response**
@@ -238,7 +238,7 @@ routing/                      Main application
 ├── geocoding.py              Geoapify geocoder (cached)
 ├── osrm.py                   OSRM routing call + polyline decode
 ├── algorithm.py              Corridor filter + greedy selection + cost math
-├── views.py                  GET /api/route/ endpoint
+├── views.py                  GET /api/route endpoint
 └── management/
     └── commands/
         └── load_fuel_data.py Offline CSV → geocode → DB pipeline

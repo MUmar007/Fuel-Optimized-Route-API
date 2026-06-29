@@ -177,7 +177,7 @@ class FilterStationsNearRouteTest(TestCase):
 
 
 class RouteViewValidationTest(TestCase):
-    url = '/api/route/'
+    url = '/api/route'
 
     def test_missing_both_params(self):
         resp = self.client.get(self.url)
@@ -222,7 +222,7 @@ class RouteViewValidationTest(TestCase):
 
 
 class RouteViewTest(TestCase):
-    url = '/api/route/'
+    url = '/api/route'
 
     def setUp(self):
         _make_station(truckstop_id=1, name='Seed Station', latitude=41.0, longitude=-82.0)
