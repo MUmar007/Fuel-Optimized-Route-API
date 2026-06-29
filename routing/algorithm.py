@@ -1,5 +1,6 @@
 import math
 from decimal import Decimal
+import numpy as np
 
 from routing.models import FuelStation
 
@@ -14,31 +15,9 @@ def _haversine_miles(lat1: float, lng1: float, lat2: float, lng2: float) -> floa
     R = 3958.8
     dlat = math.radians(lat2 - lat1)
     dlng = math.radians(lng2 - lng1)
-    a = math.sin(dlat / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlng / 2) ** 2
+    a = (math.sin(dlat / 2) ** 2
+         + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlng / 2) ** 2)
     return R * 2 * math.asin(math.sqrt(a))
-
-
-def _point_to_segment_distance_miles(
-    plat: float, plng: float,
-    alat: float, alng: float,
-    blat: float, blng: float,
-) -> float:
-    # Flat-earth projection at the segment's mid-latitude
-    mid_lat = math.radians((alat + blat) / 2)
-    lat_scale = 69.0
-    lng_scale = 69.0 * math.cos(mid_lat)
-
-    px = (plng - alng) * lng_scale
-    py = (plat - alat) * lat_scale
-    bx = (blng - alng) * lng_scale
-    by = (blat - alat) * lat_scale
-
-    seg_len_sq = bx * bx + by * by
-    if seg_len_sq == 0:
-        return math.sqrt(px * px + py * py)
-
-    t = max(0.0, min(1.0, (px * bx + py * by) / seg_len_sq))
-    return math.sqrt((px - t * bx) ** 2 + (py - t * by) ** 2)
 
 
 def filter_stations_near_route(
@@ -48,59 +27,75 @@ def filter_stations_near_route(
     if len(coordinates) < 2:
         return []
 
-    lats = [c[0] for c in coordinates]
-    lngs = [c[1] for c in coordinates]
+    # Downsample to at most 1500 points — one every ~2 miles for a cross-country
+    # route. Accurate enough for a 5-mile corridor; avoids iterating 34k segments.
+    step = max(1, len(coordinates) // 1500)
+    sampled = coordinates[::step]
+    if sampled[-1] != coordinates[-1]:
+        sampled = sampled + [coordinates[-1]]
+
+    coords = np.array(sampled, dtype=np.float64)  # (N, 2)
+    lats, lngs = coords[:, 0], coords[:, 1]
 
     bbox_qs = FuelStation.objects.filter(
         geocode_status__in=[FuelStation.GEOCODE_EXACT, FuelStation.GEOCODE_CITY_FALLBACK],
-        latitude__gte=min(lats) - BBOX_PAD_DEGREES,
-        latitude__lte=max(lats) + BBOX_PAD_DEGREES,
-        longitude__gte=min(lngs) - BBOX_PAD_DEGREES,
-        longitude__lte=max(lngs) + BBOX_PAD_DEGREES,
-    ).only('id', 'truckstop_id', 'name', 'address', 'city', 'state', 'price', 'latitude', 'longitude')
+        latitude__gte=lats.min() - BBOX_PAD_DEGREES,
+        latitude__lte=lats.max() + BBOX_PAD_DEGREES,
+        longitude__gte=lngs.min() - BBOX_PAD_DEGREES,
+        longitude__lte=lngs.max() + BBOX_PAD_DEGREES,
+    ).only(
+        'id', 'truckstop_id', 'name', 'address', 'city', 'state', 'price', 'latitude', 'longitude'
+    )
 
     bbox_stations = list(bbox_qs)
     if not bbox_stations:
         return []
 
-    cumulative = [0.0]
-    for i in range(1, len(coordinates)):
-        d = _haversine_miles(
-            coordinates[i - 1][0], coordinates[i - 1][1],
-            coordinates[i][0], coordinates[i][1],
+    # Cumulative route distances at each sampled point
+    cumulative = np.zeros(len(sampled))
+    for i in range(1, len(sampled)):
+        cumulative[i] = cumulative[i - 1] + _haversine_miles(
+            sampled[i - 1][0], sampled[i - 1][1],
+            sampled[i][0], sampled[i][1],
         )
-        cumulative.append(cumulative[-1] + d)
 
-    candidates = []
-    for station in bbox_stations:
-        slat, slng = station.latitude, station.longitude
-        min_dist = float('inf')
-        best_t_dist = 0.0
+    # Station coords as (M,) arrays — processed all at once per segment
+    slats = np.array([s.latitude for s in bbox_stations], dtype=np.float64)
+    slngs = np.array([s.longitude for s in bbox_stations], dtype=np.float64)
 
-        for i in range(1, len(coordinates)):
-            alat, alng = coordinates[i - 1]
-            blat, blng = coordinates[i]
-            seg_dist = _point_to_segment_distance_miles(slat, slng, alat, alng, blat, blng)
-            if seg_dist < min_dist:
-                min_dist = seg_dist
-                seg_len = cumulative[i] - cumulative[i - 1]
-                if seg_len > 0:
-                    mid_lat = math.radians((alat + blat) / 2)
-                    lat_scale = 69.0
-                    lng_scale = 69.0 * math.cos(mid_lat)
-                    bx = (blng - alng) * lng_scale
-                    by = (blat - alat) * lat_scale
-                    px = (slng - alng) * lng_scale
-                    py = (slat - alat) * lat_scale
-                    seg_len_sq = bx * bx + by * by
-                    t = max(0.0, min(1.0, (px * bx + py * by) / seg_len_sq)) if seg_len_sq else 0.0
-                    best_t_dist = cumulative[i - 1] + t * seg_len
-                else:
-                    best_t_dist = cumulative[i - 1]
+    min_dists = np.full(len(bbox_stations), np.inf)
+    best_proj = np.zeros(len(bbox_stations))
 
-        if min_dist <= threshold_miles:
-            candidates.append({'station': station, 'distance_from_start_miles': best_t_dist})
+    for i in range(1, len(sampled)):
+        alat, alng = sampled[i - 1]
+        blat, blng = sampled[i]
+        mid_lat = math.radians((alat + blat) / 2)
+        lng_scale = 69.0 * math.cos(mid_lat)
 
+        # Project all M stations onto this segment simultaneously
+        px = (slngs - alng) * lng_scale
+        py = (slats - alat) * 69.0
+        bx = (blng - alng) * lng_scale
+        by = (blat - alat) * 69.0
+
+        seg_len_sq = bx * bx + by * by
+        if seg_len_sq == 0:
+            dists = np.sqrt(px * px + py * py)
+            t = np.zeros(len(bbox_stations))
+        else:
+            t = np.clip((px * bx + py * by) / seg_len_sq, 0.0, 1.0)
+            dists = np.sqrt((px - t * bx) ** 2 + (py - t * by) ** 2)
+
+        improved = dists < min_dists
+        min_dists = np.where(improved, dists, min_dists)
+        seg_len = cumulative[i] - cumulative[i - 1]
+        best_proj = np.where(improved, cumulative[i - 1] + t * seg_len, best_proj)
+
+    mask = min_dists <= threshold_miles
+    candidates = [
+        {'station': bbox_stations[j], 'distance_from_start_miles': float(best_proj[j])}
+        for j in np.where(mask)[0]
+    ]
     candidates.sort(key=lambda x: x['distance_from_start_miles'])
     return candidates
 
@@ -130,7 +125,8 @@ def select_fuel_stops(
 
         if not window:
             raise ValueError(
-                f'No fuel station reachable within {vehicle_range} miles of mile marker {position:.0f}. '
+                f'No fuel station reachable within {vehicle_range} miles '
+                f'of mile marker {position:.0f}. '
                 'The route cannot be completed with the available station data.'
             )
 

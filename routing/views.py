@@ -1,4 +1,4 @@
-import requests
+from django.core.cache import cache
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework import status
@@ -49,11 +49,17 @@ def route_view(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    route_cache_key = f'route:{start_query.lower().strip()}:{finish_query.lower().strip()}'
+    cached_response = cache.get(route_cache_key)
+    if cached_response is not None:
+        return Response(cached_response)
+
     if not FuelStation.objects.filter(
         geocode_status__in=[FuelStation.GEOCODE_EXACT, FuelStation.GEOCODE_CITY_FALLBACK]
     ).exists():
         return Response(
-            {'error': 'Fuel station data has not been loaded. Run: python manage.py load_fuel_data'},
+            {'error': 'Fuel station data has not been loaded. '
+                      'Run: python manage.py load_fuel_data'},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
@@ -64,7 +70,9 @@ def route_view(request):
     except (TimeoutError, ConnectionError) as exc:
         return Response({'error': str(exc)}, status=status.HTTP_504_GATEWAY_TIMEOUT)
     except Exception as exc:
-        return Response({'error': f'Geocoding error for start: {exc}'}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(
+            {'error': f'Geocoding error for start: {exc}'}, status=status.HTTP_502_BAD_GATEWAY
+        )
 
     try:
         finish_lat, finish_lng = geocode_location(finish_query)
@@ -73,7 +81,9 @@ def route_view(request):
     except (TimeoutError, ConnectionError) as exc:
         return Response({'error': str(exc)}, status=status.HTTP_504_GATEWAY_TIMEOUT)
     except Exception as exc:
-        return Response({'error': f'Geocoding error for finish: {exc}'}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(
+            {'error': f'Geocoding error for finish: {exc}'}, status=status.HTTP_502_BAD_GATEWAY
+        )
 
     try:
         route_data = get_route(start_lat, start_lng, finish_lat, finish_lng)
@@ -110,7 +120,7 @@ def route_view(request):
         for item in stops
     ]
 
-    return Response({
+    response_data = {
         'start': {'query': start_query, 'lat': start_lat, 'lng': start_lng},
         'finish': {'query': finish_query, 'lat': finish_lat, 'lng': finish_lng},
         'route': {
@@ -125,4 +135,6 @@ def route_view(request):
             'total_gallons': cost_info['total_gallons'],
             'total_cost_usd': float(cost_info['total_cost_usd']),
         },
-    })
+    }
+    cache.set(route_cache_key, response_data)
+    return Response(response_data)

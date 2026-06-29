@@ -25,7 +25,9 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--csv', default=str(CSV_PATH), help='Path to the fuel prices CSV.')
-        parser.add_argument('--reset', action='store_true', help='Delete all stations before loading.')
+        parser.add_argument(
+            '--reset', action='store_true', help='Delete all stations before loading.'
+        )
 
     def handle(self, *args, **options):
         api_key = getattr(settings, 'GEOAPIFY_API_KEY', '')
@@ -100,7 +102,9 @@ class Command(BaseCommand):
 
         inputs = [f"{city}, {state}, USA" for city, state in unique_cities]
         chunks = [inputs[i:i + BATCH_SIZE] for i in range(0, len(inputs), BATCH_SIZE)]
-        city_chunks = [unique_cities[i:i + BATCH_SIZE] for i in range(0, len(unique_cities), BATCH_SIZE)]
+        city_chunks = [
+            unique_cities[i:i + BATCH_SIZE] for i in range(0, len(unique_cities), BATCH_SIZE)
+        ]
         num_chunks = len(chunks)
         self.stdout.write(f'Splitting into {num_chunks} batch job(s) of up to {BATCH_SIZE} each …')
 
@@ -109,7 +113,9 @@ class Command(BaseCommand):
             self.stdout.write(f'  Submitting job {idx}/{num_chunks} ({len(chunk)} cities) …')
             job_url = self._submit_job(chunk, api_key)
             if not job_url:
-                raise CommandError(f'Geoapify job {idx} submission failed. Check your API key and try again.')
+                raise CommandError(
+                    f'Geoapify job {idx} submission failed. Check your API key and try again.'
+                )
 
             raw_results = self._poll_job(job_url, verbosity)
             if raw_results is None:
@@ -131,7 +137,8 @@ class Command(BaseCommand):
         FuelStation.objects.bulk_update(to_update, ['latitude', 'longitude', 'geocode_status'])
 
         matched = sum(1 for s in to_update if s.geocode_status == FuelStation.GEOCODE_EXACT)
-        self.stdout.write(f'Done — matched: {matched}/{len(stations)}, failed: {len(stations) - matched}')
+        failed_count = len(stations) - matched
+        self.stdout.write(f'Done — matched: {matched}/{len(stations)}, failed: {failed_count}')
 
     def _submit_job(self, inputs: list, api_key: str) -> str | None:
         try:
@@ -197,7 +204,9 @@ class Command(BaseCommand):
     def _print_summary(self):
         total = FuelStation.objects.count()
         exact = FuelStation.objects.filter(geocode_status=FuelStation.GEOCODE_EXACT).count()
-        fallback = FuelStation.objects.filter(geocode_status=FuelStation.GEOCODE_CITY_FALLBACK).count()
+        fallback = FuelStation.objects.filter(
+            geocode_status=FuelStation.GEOCODE_CITY_FALLBACK
+        ).count()
         failed = FuelStation.objects.filter(geocode_status=FuelStation.GEOCODE_FAILED).count()
         pending = FuelStation.objects.filter(geocode_status=FuelStation.GEOCODE_PENDING).count()
         success_rate = (exact + fallback) / total * 100 if total else 0

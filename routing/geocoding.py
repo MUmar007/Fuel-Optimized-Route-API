@@ -19,18 +19,25 @@ def geocode_location(query: str) -> tuple[float, float]:
     try:
         resp = requests.get(
             GEOAPIFY_SEARCH_URL,
-            params={'text': query, 'format': 'json', 'limit': 1, 'filter': 'countrycode:us', 'apiKey': api_key},
+            params={
+                'text': query, 'format': 'json', 'limit': 1,
+                'filter': 'countrycode:us', 'apiKey': api_key,
+            },
             timeout=10,
         )
         resp.raise_for_status()
     except requests.Timeout:
         raise TimeoutError(f'Geocoding service timed out for "{query}". Try again shortly.')
     except requests.ConnectionError:
-        raise ConnectionError('Could not connect to geocoding service. Check your network or try again later.')
+        raise ConnectionError(
+            'Could not connect to geocoding service. Check your network or try again later.'
+        )
 
     results = resp.json().get('results', [])
     if not results:
-        raise ValueError(f'Location not found: "{query}". Try a more specific US address, city, or state.')
+        raise ValueError(
+            f'Location not found: "{query}". Try a more specific US address, city, or state.'
+        )
 
     coords = (float(results[0]['lat']), float(results[0]['lon']))
     cache.set(cache_key, coords, CACHE_TIMEOUT)

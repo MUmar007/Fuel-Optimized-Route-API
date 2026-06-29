@@ -23,11 +23,15 @@ def get_route(start_lat: float, start_lng: float, finish_lat: float, finish_lng:
     except requests.Timeout:
         raise TimeoutError('Routing service timed out. Try again shortly.')
     except requests.ConnectionError:
-        raise ConnectionError('Could not connect to routing service. Check your network or try again later.')
+        raise ConnectionError(
+            'Could not connect to routing service. Check your network or try again later.'
+        )
 
     data = resp.json()
     if data.get('code') != 'Ok' or not data.get('routes'):
-        raise ValueError(f"Routing service returned no route: {data.get('message', 'unknown error')}")
+        raise ValueError(
+            f"Routing service returned no route: {data.get('message', 'unknown error')}"
+        )
 
     route = data['routes'][0]
     encoded = route['geometry']
