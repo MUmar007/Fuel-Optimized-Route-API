@@ -135,6 +135,7 @@ CACHES = {
 
 OSRM_BASE_URL = os.getenv('OSRM_BASE_URL', 'https://router.project-osrm.org')
 GEOAPIFY_API_KEY = os.getenv('GEOAPIFY_API_KEY', '')
+GEOAPIFY_SEARCH_URL = os.getenv('GEOAPIFY_SEARCH_URL', 'https://api.geoapify.com/v1/geocode/search')
 
 REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': [

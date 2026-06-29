@@ -2,7 +2,6 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 
-GEOAPIFY_SEARCH_URL = 'https://api.geoapify.com/v1/geocode/search'
 CACHE_TIMEOUT = 86400 * 7
 
 
@@ -18,7 +17,7 @@ def geocode_location(query: str) -> tuple[float, float]:
 
     try:
         resp = requests.get(
-            GEOAPIFY_SEARCH_URL,
+            settings.GEOAPIFY_SEARCH_URL,
             params={
                 'text': query, 'format': 'json', 'limit': 1,
                 'filter': 'countrycode:us', 'apiKey': api_key,
